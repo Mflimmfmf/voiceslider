@@ -37,5 +37,5 @@ Try VoiceSlider directly in your browser without installing anything:
 ## 📦 Offline Version (Coming Soon)
 
 A packaged offline version for environments without internet access is currently in development. Stay tuned to the **Releases** section for upcoming downloads.
-This is the online version of Voiceslider: https://mflimmfmf.github.io/voiceslider/
+
 
