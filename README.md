@@ -13,3 +13,5 @@ Key Features:
 - Portable & Zero-Install: Run it from a hosted link (like GitHub Pages) or a USB drive on any computer.
 
 - Reliable & Offline-Ready: Automatically maintains the microphone stream without repetitive permission prompts, with keyboard arrow keys available as an instant offline fallback.
+
+Currently, the Voiceslider only available publicly as an online version. A downloadable offline version will be released soon. 
