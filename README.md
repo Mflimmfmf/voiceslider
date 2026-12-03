@@ -1,17 +1,41 @@
-# Voiceslider
-A lightweight, single-file browser PDF presenter controlled by voice commands ("next" / "back")—no installations or backend servers required.
+# VoiceSlider 🎙️📑
 
+**Hands-free, voice-controlled PDF slide presenter built for seamless presentations.**
 
-Voiceslider — Portable Voice PDF Presenter is a zero-setup, browser-based presentation tool that lets you advance PDF slides hands-free using simple voice commands. Built as a single self-contained HTML file, it runs directly in Chrome or Microsoft Edge on any device without Python, plugins, or external dependencies.
+VoiceSlider lets you navigate your PDF slides using natural voice commands right in your browser—no physical clicker required. Everything runs locally in your browser so your presentation files stay private and never leave your device.
 
-Key Features:
+> **Availability Note:** Currently, VoiceSlider is publicly available as an **online web version**. A standalone, downloadable **offline version** will be released soon!
 
-- Hands-Free Voice Navigation: Say "next" (or "next slide") and "back" to move through your presentation naturally.
+---
 
-- 100% Private & Client-Side: PDFs are rendered locally in your browser—your files are never uploaded to any server.
+## 🌐 Live Demo
 
-- Portable & Zero-Install: Run it from a hosted link (like GitHub Pages) or a USB drive on any computer.
+Try VoiceSlider directly in your browser without installing anything:  
+👉 **[Launch VoiceSlider Online](https://mflimmfmf.github.io/voiceslider/)**
 
-- Reliable & Offline-Ready: Automatically maintains the microphone stream without repetitive permission prompts, with keyboard arrow keys available as an instant offline fallback.
+---
 
-Currently, the Voiceslider only available publicly as an online version. A downloadable offline version will be released soon. 
+## ✨ Key Features
+
+- **Hands-Free Navigation:** Advance or go back through slides using customizable voice triggers (e.g., *"next"*, *"next slide"*).
+- **Fast & Safe Trigger Modes:** Switch between single-word instant triggers and multi-word phrases to prevent accidental skips.
+- **Built-In Cooldown:** Adjustable cooldown timer prevents double-skipping during natural speech.
+- **Multi-Accent Support:** Supports English (US, UK, Singapore/Malaysia, Australia) voice recognition.
+- **Privacy-First:** PDF rendering happens entirely client-side in your browser—zero server uploads.
+
+---
+
+## 🚀 Quick Start (Online Version)
+
+1. Open **[VoiceSlider](https://mflimmfmf.github.io/voiceslider/)** in a Chromium-based browser (Google Chrome or Microsoft Edge recommended for Web Speech API support).
+2. Drag and drop your `.pdf` presentation onto the window (or click **Load PDF**).
+3. Click **Start Voice** and allow microphone permissions when prompted.
+4. Click **Present** to enter full-screen mode and say **"next"** to advance your slides.
+
+---
+
+## 📦 Offline Version (Coming Soon)
+
+A packaged offline version for environments without internet access is currently in development. Stay tuned to the **Releases** section for upcoming downloads.
+This is the online version of Voiceslider: https://mflimmfmf.github.io/voiceslider/
+
