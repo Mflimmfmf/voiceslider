@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceSlide — Portable Voice PDF Presenter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0f19;
+      color: #f8fafc;
+      overflow-x: hidden;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    .mic-pulse::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.55);
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+    .drop-active {
+      outline: 3px dashed #38bdf8;
+      outline-offset: -12px;
+      background-color: rgba(14, 165, 233, 0.08);
+    }
+    #pdfCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .hud-fade {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+  <!-- Top Header -->
+  <header id="topBar" class="w-full border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+        <i data-lucide="mic" class="w-4 h-4"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm font-semibold tracking-tight text-white truncate">VoiceSlide</h1>
+          <span id="deckBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 truncate max-w-[160px] sm:max-w-[260px]">Demo Deck</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <!-- Upload PDF -->
+      <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+      <button id="uploadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Load PDF</span>
+      </button>
+
+      <!-- Settings Toggle -->
+      <button id="settingsBtn" type="button" title="Voice Settings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">Voice Settings</span>
+      </button>
+
+      <!-- Fullscreen -->
+      <button id="fullscreenBtn" type="button" title="Toggle Fullscreen (F)" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition">
+        <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Present</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Status / Compatibility Banner -->
+  <div id="alertBanner" class="hidden px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-amber-400"></i>
+      <span id="alertText"></span>
+    </div>
+    <button id="closeAlertBtn" type="button" class="text-amber-300 hover:text-white p-1">
+      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+    </button>
+  </div>
+
+  <!-- Main Stage -->
+  <main id="stageContainer" class="relative flex-1 flex flex-col items-center justify-center p-3 sm:p-6 overflow-hidden">
+    <!-- Toast Feedback -->
+    <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-40 opacity-0 -translate-y-2 transition-all duration-200">
+      <div class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-900/95 border border-emerald-500/40 shadow-xl text-xs font-medium text-emerald-300">
+        <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+        <span id="toastText">Heard "next" → Slide 2</span>
+      </div>
+    </div>
+
+    <!-- Drop Overlay Hint -->
+    <div id="dropOverlay" class="pointer-events-none hidden absolute inset-4 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-950/70 backdrop-blur-sm z-30 flex-col items-center justify-center gap-2 text-sky-200">
+      <i data-lucide="file-up" class="w-10 h-10 text-sky-400"></i>
+      <p class="text-base font-semibold">Drop your PDF slides here</p>
+      <p class="text-xs text-sky-300/80">Everything stays locally in your browser</p>
+    </div>
+
+    <!-- Slide Viewport -->
+    <div id="slideWrapper" class="relative w-full h-full flex items-center justify-center max-w-6xl">
+      <!-- Demo Slide (shown before user loads a PDF) -->
+      <div id="demoSlide" class="w-full max-w-4xl aspect-[16/9] rounded-xl bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 border border-slate-700/80 shadow-2xl p-6 sm:p-12 flex flex-col justify-between relative overflow-hidden">
+        <div class="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
+
+        <div class="flex items-center justify-between text-xs text-slate-400 relative z-10">
+          <span id="demoTag" class="uppercase tracking-widest font-semibold text-indigo-300">Slide 1 of 4</span>
+          <span class="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-slate-300">Interactive Demo</span>
+        </div>
+
+        <div class="my-auto py-4 relative z-10">
+          <h2 id="demoTitle" class="text-2xl sm:text-4xl font-bold tracking-tight text-white mb-3 sm:mb-4"></h2>
+          <p id="demoSubtitle" class="text-sm sm:text-lg text-slate-300 max-w-2xl leading-relaxed"></p>
+          <ul id="demoBullets" class="mt-4 sm:mt-6 space-y-2 text-xs sm:text-base text-slate-200"></ul>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] sm:text-xs text-slate-400 border-t border-slate-800 pt-3 relative z-10">
+          <span>Tip: Click <strong>Start Voice</strong> below and say <strong class="text-emerald-300">"next"</strong></span>
+          <span>Or drag &amp; drop any <strong>.pdf</strong> here</span>
+        </div>
+      </div>
+
+      <!-- Real PDF Canvas -->
+      <canvas id="pdfCanvas" class="hidden"></canvas>
+
+      <!-- PDF Loading Spinner -->
+      <div id="loadingOverlay" class="hidden absolute inset-0 items-center justify-center bg-slate-950/60 backdrop-blur-xs rounded-xl z-20">
+        <div class="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-200">
+          <span class="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></span>
+          <span>Rendering PDF...</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Control Bar -->
+  <footer id="bottomBar" class="w-full border-t border-slate-800/80 bg-slate-950/95 backdrop-blur-md px-3 sm:px-5 py-2.5 z-20">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+
+      <!-- Left: Voice Control & Live Transcript -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="voiceToggleBtn" type="button" class="relative inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/40 transition shrink-0">
+          <i id="voiceIcon" data-lucide="mic" class="w-4 h-4"></i>
+          <span id="voiceBtnLabel">Start Voice</span>
+        </button>
+
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-400 max-w-[240px] md:max-w-[320px] truncate">
+          <span id="micDot" class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
+          <span id="transcriptText" class="truncate">Mic off — click Start Voice</span>
+        </div>
+      </div>
+
+      <!-- Center: Slide Navigation -->
+      <div class="flex items-center gap-1.5">
+        <button id="prevBtn" type="button" title="Previous Slide (←)" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-100 border border-slate-700 transition">
+          <i data-lucide="chevron-left" class="w-4 h-4"></i>
+        </button>
+
+        <div class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs font-medium text-slate-200">
+          <input id="pageInput" type="number" min="1" value="1" aria-label="Current slide" class="w-10 text-center bg-transparent text-white font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded" />
+          <span class="text-slate-500">/</span>
+          <span id="pageCount" class="text-slate-400">4</span>
+        </div>
+
+        <button id="nextBtn" type="button" title="Next Slide (→)" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-100 border border-slate-700 transition">
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Right: Presentation Timer -->
+      <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300">
+          <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-500"></i>
+          <span id="timerDisplay">00:00</span>
+        </div>
+        <button id="timerToggleBtn" type="button" title="Start / Pause Timer" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <i id="timerIcon" data-lucide="play" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="timerResetBtn" type="button" title="Reset Timer" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-400"></i>
+          <h2 class="text-sm font-semibold text-white">Voice Trigger Settings</h2>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        <!-- Quick Safety Preset -->
+        <div>
+          <label class="block text-slate-300 font-medium mb-1.5">Trigger Mode</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="presetFastBtn" type="button" class="px-3 py-2 rounded-lg border text-left transition">
+              <div class="font-semibold text-white">Fast ("next")</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Single word, instant</div>
+            </button>
+            <button id="presetSafeBtn" type="button" class="px-3 py-2 rounded-lg border text-left transition">
+              <div class="font-semibold text-white">Safe ("next slide")</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Prevents accidental skips</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom Phrases -->
+        <div>
+          <label for="nextPhrasesInput" class="block text-slate-300 font-medium mb-1">Next Slide Phrases (comma-separated)</label>
+          <input id="nextPhrasesInput" type="text" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div>
+          <label for="prevPhrasesInput" class="block text-slate-300 font-medium mb-1">Previous Slide Phrases (comma-separated)</label>
+          <input id="prevPhrasesInput" type="text" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <!-- Cooldown Slider -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="cooldownRange" class="text-slate-300 font-medium">Cooldown (prevent double-skip)</label>
+            <span id="cooldownValue" class="text-indigo-300 font-mono">1.2s</span>
+          </div>
+          <input id="cooldownRange" type="range" min="0.5" max="3.0" step="0.1" value="1.2" class="w-full accent-indigo-500" />
+        </div>
+
+        <!-- Language -->
+        <div>
+          <label for="langSelect" class="block text-slate-300 font-medium mb-1">Recognition Language</label>
+          <select id="langSelect" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="en-SG">English (Singapore / Malaysia)</option>
+            <option value="en-AU">English (Australia)</option>
+          </select>
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+          <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">
+            Save &amp; Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Configure PDF.js worker
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // --- Demo Slides (so app works immediately before uploading a PDF) ---
+    const DEMO_SLIDES = [
+      {
+        title: 'Present PDFs Hands-Free on Any Device',
+        subtitle: 'No Python, no installations, and no OS permissions required. Carry this single HTML file on a USB drive or cloud storage and open it in Chrome or Edge.',
+        bullets: [
+          'Click "Start Voice" below and allow microphone access.',
+          'Say "next" to move to Slide 2 right now.',
+          'Click "Load PDF" or drag & drop your presentation anytime.'
+        ]
+      },
+      {
+        title: 'Built for Live Presentation Stability',
+        subtitle: 'Browsers normally stop listening after a minute of silence. VoiceSlide automatically keeps your microphone session alive.',
+        bullets: [
+          'Auto-reconnecting speech listener prevents silent dropouts.',
+          'Smart cooldown (1.2s default) stops one word from skipping two slides.',
+          'Keyboard arrows (← / →) and Spacebar always work as instant backup.'
+        ]
+      },
+      {
+        title: 'Avoid Accidental Triggers Mid-Sentence',
+        subtitle: 'If you naturally say "next" during your talk, open Voice Settings and switch to Safe Mode.',
+        bullets: [
+          'Fast Mode: responds immediately to "next" and "back".',
+          'Safe Mode: listens specifically for "next slide" and "previous slide".',
+          'Supports English (US, UK, Singapore/Malaysia, Australia).'
+        ]
+      },
+      {
+        title: 'Ready for Your Real Deck',
+        subtitle: 'Your PDF is rendered directly inside your browser — your slides are never uploaded to any external server.',
+        bullets: [
+          'Click "Load PDF" in the top right to open your presentation.',
+          'Click "Present" (or press F) for crisp fullscreen mode.',
+          'Say "back" to test going to the previous slide.'
+        ]
+      }
+    ];
+
+    // --- App State ---
+    const state = {
+      pdfDoc: null,
+      pdfName: 'Demo Deck',
+      currentPage: 1,
+      totalPages: DEMO_SLIDES.length,
+      isRendering: false,
+      pendingPage: null,
+      isListening: false,
+      recognition: null,
+      lastTriggerTime: 0,
+      lastProcessedTranscript: '',
+      cooldownMs: 1200,
+      nextPhrases: ['next'],
+      prevPhrases: ['back', 'previous'],
+      lang: 'en-US',
+      timerSeconds: 0,
+      timerRunning: false,
+      timerInterval: null,
+      toastTimeout: null
+    };
+
+    // Load saved settings safely
+    try {
+      const saved = JSON.parse(localStorage.getItem('voiceslide_settings') || 'null');
+      if (saved) {
+        if (Array.isArray(saved.nextPhrases) && saved.nextPhrases.length) state.nextPhrases = saved.nextPhrases;
+        if (Array.isArray(saved.prevPhrases) && saved.prevPhrases.length) state.prevPhrases = saved.prevPhrases;
+        if (typeof saved.cooldownMs === 'number') state.cooldownMs = saved.cooldownMs;
+        if (typeof saved.lang === 'string') state.lang = saved.lang;
+      }
+    } catch (_) {}
+
+    // --- DOM Elements ---
+    const el = {
+      deckBadge: document.getElementById('deckBadge'),
+      pdfInput: document.getElementById('pdfInput'),
+      uploadBtn: document.getElementById('uploadBtn'),
+      settingsBtn: document.getElementById('settingsBtn'),
+      fullscreenBtn: document.getElementById('fullscreenBtn'),
+      alertBanner: document.getElementById('alertBanner'),
+      alertText: document.getElementById('alertText'),
+      closeAlertBtn: document.getElementById('closeAlertBtn'),
+      stageContainer: document.getElementById('stageContainer'),
+      dropOverlay: document.getElementById('dropOverlay'),
+      demoSlide: document.getElementById('demoSlide'),
+      demoTag: document.getElementById('demoTag'),
+      demoTitle: document.getElementById('demoTitle'),
+      demoSubtitle: document.getElementById('demoSubtitle'),
+      demoBullets: document.getElementById('demoBullets'),
+      pdfCanvas: document.getElementById('pdfCanvas'),
+      loadingOverlay: document.getElementById('loadingOverlay'),
+      voiceToggleBtn: document.getElementById('voiceToggleBtn'),
+      voiceBtnLabel: document.getElementById('voiceBtnLabel'),
+      micDot: document.getElementById('micDot'),
+      transcriptText: document.getElementById('transcriptText'),
+      prevBtn: document.getElementById('prevBtn'),
+      nextBtn: document.getElementById('nextBtn'),
+      pageInput: document.getElementById('pageInput'),
+      pageCount: document.getElementById('pageCount'),
+      timerDisplay: document.getElementById('timerDisplay'),
+      timerToggleBtn: document.getElementById('timerToggleBtn'),
+      timerResetBtn: document.getElementById('timerResetBtn'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toastText'),
+      settingsModal: document.getElementById('settingsModal'),
+      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      presetFastBtn: document.getElementById('presetFastBtn'),
+      presetSafeBtn: document.getElementById('presetSafeBtn'),
+      nextPhrasesInput: document.getElementById('nextPhrasesInput'),
+      prevPhrasesInput: document.getElementById('prevPhrasesInput'),
+      cooldownRange: document.getElementById('cooldownRange'),
+      cooldownValue: document.getElementById('cooldownValue'),
+      langSelect: document.getElementById('langSelect'),
+      saveSettingsBtn: document.getElementById('saveSettingsBtn')
+    };
+
+    // --- Helpers ---
+    function showAlert(msg) {
+      el.alertText.textContent = msg;
+      el.alertBanner.classList.remove('hidden');
+    }
+
+    function hideAlert() {
+      el.alertBanner.classList.add('hidden');
+    }
+
+    function showToast(msg) {
+      el.toastText.textContent = msg;
+      el.toast.classList.remove('opacity-0', '-translate-y-2');
+      el.toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(state.toastTimeout);
+      state.toastTimeout = setTimeout(() => {
+        el.toast.classList.add('opacity-0', '-translate-y-2');
+        el.toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 1700);
+    }
+
+    function updateNavControls() {
+      el.pageInput.value = state.currentPage;
+      el.pageInput.max = state.totalPages;
+      el.pageCount.textContent = state.totalPages;
+      el.prevBtn.disabled = state.currentPage <= 1;
+      el.nextBtn.disabled = state.currentPage >= state.totalPages;
+      el.deckBadge.textContent = state.pdfName;
+    }
+
+    // --- Slide Rendering ---
+    function renderDemoSlide(num) {
+      const slide = DEMO_SLIDES[num - 1] || DEMO_SLIDES[0];
+      el.demoTag.textContent = `Slide ${num} of ${DEMO_SLIDES.length}`;
+      el.demoTitle.textContent = slide.title;
+      el.demoSubtitle.textContent = slide.subtitle;
+      el.demoBullets.innerHTML = '';
+      slide.bullets.forEach((b) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-start gap-2.5';
+        li.innerHTML = `<span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span><span>${b}</span>`;
+        el.demoBullets.appendChild(li);
+      });
+      updateNavControls();
+    }
+
+    async function renderPdfPage(num) {
+      if (!state.pdfDoc) return;
+      if (state.isRendering) {
+        state.pendingPage = num;
+        return;
+      }
+      state.isRendering = true;
+
+      try {
+        const page = await state.pdfDoc.getPage(num);
+        const container = el.stageContainer;
+        const maxWidth = Math.max(container.clientWidth - 48, 300);
+        const maxHeight = Math.max(container.clientHeight - 48, 220);
+
+        const unscaledViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(maxWidth / unscaledViewport.width, maxHeight / unscaledViewport.height);
+        const dpr = window.devicePixelRatio || 1;
+        const viewport = page.getViewport({ scale: scale * dpr });
+
+        const canvas = el.pdfCanvas;
+        const ctx = canvas.getContext('2d');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+      } catch (err) {
+        showAlert('Could not render that PDF page. Try another PDF file.');
+      } finally {
+        state.isRendering = false;
+        if (state.pendingPage !== null) {
+          const nextToRender = state.pendingPage;
+          state.pendingPage = null;
+          renderPdfPage(nextToRender);
+        }
+      }
+      updateNavControls();
+    }
+
+    function goToPage(num) {
+      const target = Math.max(1, Math.min(state.totalPages, num));
+      if (target === state.currentPage && state.pdfDoc) return;
+      state.currentPage = target;
+      if (state.pdfDoc) {
+        renderPdfPage(state.currentPage);
+      } else {
+        renderDemoSlide(state.currentPage);
+      }
+    }
+
+    function nextSlide(sourceLabel) {
+      if (state.currentPage < state.totalPages) {
+        goToPage(state.currentPage + 1);
+        if (sourceLabel) showToast(`${sourceLabel} → Slide ${state.currentPage}`);
+      } else if (sourceLabel) {
+        showToast('Already on the last slide');
+      }
+    }
+
+    function prevSlide(sourceLabel) {
+      if (state.currentPage > 1) {
+        goToPage(state.currentPage - 1);
+        if (sourceLabel) showToast(`${sourceLabel} → Slide ${state.currentPage}`);
+      } else if (sourceLabel) {
+        showToast('Already on Slide 1');
+      }
+    }
+
+    // --- PDF Loading ---
+    async function loadPdfFile(file) {
+      if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
+        showAlert('Please choose a valid .pdf file.');
+        return;
+      }
+      if (!window.pdfjsLib) {
+        showAlert('PDF viewer library failed to load. Check your internet connection and reload.');
+        return;
+      }
+
+      hideAlert();
+      el.loadingOverlay.classList.remove('hidden');
+      el.loadingOverlay.classList.add('flex');
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const doc = await pdfjsLib.getDocument({ data: buffer }).promise;
+        state.pdfDoc = doc;
+        state.pdfName = file.name;
+        state.totalPages = doc.numPages;
+        state.currentPage = 1;
+
+        el.demoSlide.classList.add('hidden');
+        el.pdfCanvas.classList.remove('hidden');
+        await renderPdfPage(1);
+        showToast(`Loaded "${file.name}" (${doc.numPages} slides)`);
+      } catch (err) {
+        showAlert('Unable to open that PDF. Make sure it is not password-protected or corrupted.');
+      } finally {
+        el.loadingOverlay.classList.add('hidden');
+        el.loadingOverlay.classList.remove('flex');
+      }
+    }
+
+    // --- Voice Recognition Engine ---
+    function updateVoiceUI(active) {
+      if (active) {
+        el.voiceToggleBtn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+        el.voiceToggleBtn.classList.add('bg-rose-600', 'hover:bg-rose-500', 'mic-pulse');
+        el.voiceBtnLabel.textContent = 'Stop Voice';
+        el.micDot.classList.remove('bg-slate-600');
+        el.micDot.classList.add('bg-emerald-400', 'animate-pulse');
+        el.transcriptText.textContent = `Listening for "${state.nextPhrases[0]}"...`;
+      } else {
+        el.voiceToggleBtn.classList.remove('bg-rose-600', 'hover:bg-rose-500', 'mic-pulse');
+        el.voiceToggleBtn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        el.voiceBtnLabel.textContent = 'Start Voice';
+        el.micDot.classList.remove('bg-emerald-400', 'animate-pulse');
+        el.micDot.classList.add('bg-slate-600');
+        el.transcriptText.textContent = 'Mic off — click Start Voice';
+      }
+    }
+
+    function matchesPhrase(transcript, phrases) {
+      const clean = transcript.toLowerCase().replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      for (const phrase of phrases) {
+        const p = phrase.toLowerCase().trim();
+        if (!p) continue;
+        // Match whole word or phrase boundary
+        const regex = new RegExp(`(?:^|\\s)${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\s)`);
+        if (regex.test(clean)) return p;
+      }
+      return null;
+    }
+
+    function startVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showAlert('Voice recognition requires Google Chrome or Microsoft Edge. Keyboard arrows still work.');
+        return;
+      }
+
+      hideAlert();
+      state.isListening = true;
+      updateVoiceUI(true);
+
+      const rec = new SpeechRecognition();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = state.lang;
+
+      // Track already-handled word counts per result index so we never need to restart the mic
+      let consumedWords = {};
+
+      rec.onstart = () => {
+        consumedWords = {};
+      };
+
+      rec.onresult = (event) => {
+        let displayTranscript = '';
+        let unprocessedTranscript = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const raw = (event.results[i][0].transcript || '').trim();
+          if (!raw) continue;
+          displayTranscript += raw + ' ';
+
+          const words = raw.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
+          const alreadyConsumed = consumedWords[i] || 0;
+          if (words.length > alreadyConsumed) {
+            unprocessedTranscript += words.slice(alreadyConsumed).join(' ') + ' ';
+          }
+        }
+
+        displayTranscript = displayTranscript.trim();
+        unprocessedTranscript = unprocessedTranscript.trim();
+        if (displayTranscript) {
+          el.transcriptText.textContent = `"${displayTranscript}"`;
+        }
+        if (!unprocessedTranscript) return;
+
+        const now = Date.now();
+        if (now - state.lastTriggerTime < state.cooldownMs) return;
+
+        const markConsumed = () => {
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const raw = (event.results[i][0].transcript || '').trim();
+            const words = raw.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
+            consumedWords[i] = words.length;
+          }
+        };
+
+        const nextHit = matchesPhrase(unprocessedTranscript, state.nextPhrases);
+        if (nextHit) {
+          state.lastTriggerTime = now;
+          markConsumed();
+          nextSlide(`Heard "${nextHit}"`);
+          return;
+        }
+
+        const prevHit = matchesPhrase(unprocessedTranscript, state.prevPhrases);
+        if (prevHit) {
+          state.lastTriggerTime = now;
+          markConsumed();
+          prevSlide(`Heard "${prevHit}"`);
+        }
+      };
+
+      rec.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          state.isListening = false;
+          updateVoiceUI(false);
+          showAlert('Microphone permission was blocked. Allow microphone access in your browser address bar and try again.');
+        } else if (event.error === 'network') {
+          showAlert('Speech recognition needs an active internet connection in Chrome/Edge.');
+        }
+      };
+
+      rec.onend = () => {
+        // Keep listening continuously until user clicks Stop
+        if (state.isListening) {
+          setTimeout(() => {
+            if (state.isListening) {
+              try {
+                state.recognition.start();
+              } catch (_) {}
+            }
+          }, 180);
+        }
+      };
+
+      state.recognition = rec;
+      try {
+        rec.start();
+      } catch (_) {}
+    }
+
+    function stopVoice() {
+      state.isListening = false;
+      if (state.recognition) {
+        try { state.recognition.stop(); } catch (_) {}
+        state.recognition = null;
+      }
+      updateVoiceUI(false);
+    }
+
+    // --- Presentation Timer ---
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function toggleTimer() {
+      if (state.timerRunning) {
+        clearInterval(state.timerInterval);
+        state.timerRunning = false;
+        el.timerToggleBtn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5"></i>';
+      } else {
+        state.timerRunning = true;
+        state.timerInterval = setInterval(() => {
+          state.timerSeconds += 1;
+          el.timerDisplay.textContent = formatTime(state.timerSeconds);
+        }, 1000);
+        el.timerToggleBtn.innerHTML = '<i data-lucide="pause" class="w-3.5 h-3.5"></i>';
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function resetTimer() {
+      clearInterval(state.timerInterval);
+      state.timerRunning = false;
+      state.timerSeconds = 0;
+      el.timerDisplay.textContent = '00:00';
+      el.timerToggleBtn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5"></i>';
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // --- Settings Modal ---
+    function highlightPresets() {
+      const isFast = state.nextPhrases.length === 1 && state.nextPhrases[0] === 'next';
+      const isSafe = state.nextPhrases.length === 1 && state.nextPhrases[0] === 'next slide';
+
+      el.presetFastBtn.className = isFast
+        ? 'px-3 py-2 rounded-lg border border-indigo-500 bg-indigo-500/15 text-left transition'
+        : 'px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 hover:border-slate-600 text-left transition';
+
+      el.presetSafeBtn.className = isSafe
+        ? 'px-3 py-2 rounded-lg border border-indigo-500 bg-indigo-500/15 text-left transition'
+        : 'px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 hover:border-slate-600 text-left transition';
+    }
+
+    function openSettings() {
+      el.nextPhrasesInput.value = state.nextPhrases.join(', ');
+      el.prevPhrasesInput.value = state.prevPhrases.join(', ');
+      el.cooldownRange.value = (state.cooldownMs / 1000).toFixed(1);
+      el.cooldownValue.textContent = `${(state.cooldownMs / 1000).toFixed(1)}s`;
+      el.langSelect.value = state.lang;
+      highlightPresets();
+      el.settingsModal.classList.remove('hidden');
+      el.settingsModal.classList.add('flex');
+    }
+
+    function closeSettings() {
+      el.settingsModal.classList.add('hidden');
+      el.settingsModal.classList.remove('flex');
+    }
+
+    function saveSettings() {
+      const nextList = el.nextPhrasesInput.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      const prevList = el.prevPhrasesInput.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (nextList.length) state.nextPhrases = nextList;
+      if (prevList.length) state.prevPhrases = prevList;
+      state.cooldownMs = Math.round(parseFloat(el.cooldownRange.value) * 1000);
+      state.lang = el.langSelect.value;
+
+      try {
+        localStorage.setItem('voiceslide_settings', JSON.stringify({
+          nextPhrases: state.nextPhrases,
+          prevPhrases: state.prevPhrases,
+          cooldownMs: state.cooldownMs,
+          lang: state.lang
+        }));
+      } catch (_) {}
+
+      closeSettings();
+      if (state.isListening) {
+        stopVoice();
+        startVoice();
+      }
+      showToast(`Trigger set to "${state.nextPhrases[0]}"`);
+    }
+
+    // --- Event Listeners ---
+    el.uploadBtn.addEventListener('click', () => el.pdfInput.click());
+    el.pdfInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) loadPdfFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    el.voiceToggleBtn.addEventListener('click', () => {
+      if (state.isListening) stopVoice();
+      else startVoice();
+    });
+
+    el.prevBtn.addEventListener('click', () => prevSlide());
+    el.nextBtn.addEventListener('click', () => nextSlide());
+
+    el.pageInput.addEventListener('change', (e) => {
+      const val = parseInt(e.target.value, 10);
+      if (!isNaN(val)) goToPage(val);
+      else updateNavControls();
+    });
+
+    el.fullscreenBtn.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    el.closeAlertBtn.addEventListener('click', hideAlert);
+    el.timerToggleBtn.addEventListener('click', toggleTimer);
+    el.timerResetBtn.addEventListener('click', resetTimer);
+
+    el.settingsBtn.addEventListener('click', openSettings);
+    el.closeSettingsBtn.addEventListener('click', closeSettings);
+    el.saveSettingsBtn.addEventListener('click', saveSettings);
+    el.settingsModal.addEventListener('click', (e) => {
+      if (e.target === el.settingsModal) closeSettings();
+    });
+
+    el.presetFastBtn.addEventListener('click', () => {
+      el.nextPhrasesInput.value = 'next';
+      el.prevPhrasesInput.value = 'back, previous';
+      state.nextPhrases = ['next'];
+      highlightPresets();
+    });
+
+    el.presetSafeBtn.addEventListener('click', () => {
+      el.nextPhrasesInput.value = 'next slide';
+      el.prevPhrasesInput.value = 'previous slide, go back';
+      state.nextPhrases = ['next slide'];
+      highlightPresets();
+    });
+
+    el.cooldownRange.addEventListener('input', (e) => {
+      el.cooldownValue.textContent = `${parseFloat(e.target.value).toFixed(1)}s`;
+    });
+
+    // Drag & Drop PDF anywhere on stage
+    ['dragenter', 'dragover'].forEach((evt) => {
+      el.stageContainer.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.dropOverlay.classList.remove('hidden');
+        el.dropOverlay.classList.add('flex');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      el.stageContainer.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.dropOverlay.classList.add('hidden');
+        el.dropOverlay.classList.remove('flex');
+      });
+    });
+
+    el.stageContainer.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadPdfFile(file);
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        prevSlide();
+      } else if (e.key.toLowerCase() === 'f') {
+        el.fullscreenBtn.click();
+      } else if (e.key.toLowerCase() === 'm') {
+        el.voiceToggleBtn.click();
+      }
+    });
+
+    // Re-render PDF crisply when resizing or entering fullscreen
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+      if (!state.pdfDoc) return;
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => renderPdfPage(state.currentPage), 120);
+    });
+
+    // Initial render
+    renderDemoSlide(1);
+    if (window.lucide) lucide.createIcons();
+  </script>
+</body>
+</html>
